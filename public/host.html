@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Telão — Corrida do Novo App Porto</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/qr.js"></script>
+  <script src="/content.js"></script>
+  <style>
+    body {
+      background: radial-gradient(circle at 60% 10%, #111f4a 0%, #070b16 68%);
+      padding: 4vh 5vw;
+    }
+    .stage {
+      display: none;
+      width: 100%;
+      height: 100%;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .stage.active { display: flex; }
+
+    .host-title {
+      font-size: 5.2vh;
+      font-weight: 900;
+      line-height: 1.1;
+      margin-top: 0.8vh;
+    }
+
+    /* Lobby */
+    .lobby-grid {
+      display: flex;
+      align-items: center;
+      gap: 5vw;
+      margin: auto 0;
+    }
+    .qr-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .qr-card {
+      background: #fff;
+      padding: 2.2vh;
+      border-radius: 2.8vh;
+      border: 0.6vh solid #14368a;
+      box-shadow: 0 2vh 5vh rgba(0, 0, 0, 0.5);
+    }
+    .qr-card svg {
+      width: 34vh;
+      height: 34vh;
+      display: block;
+    }
+    .join-url {
+      margin-top: 1.8vh;
+      font-size: 2.3vh;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .join-url strong { color: #fff; }
+
+    .lobby-right {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2.4vh;
+    }
+    .count-row {
+      display: flex;
+      align-items: baseline;
+      gap: 1.4vw;
+    }
+    .count-num {
+      font-size: 9vh;
+      font-weight: 900;
+      color: var(--amber);
+      line-height: 1;
+    }
+    .count-label {
+      font-size: 3.4vh;
+      font-weight: 800;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1vh 1vw;
+      max-height: 24vh;
+      overflow-y: auto;
+    }
+    .chip {
+      background: var(--panel2);
+      border: 1px solid var(--line);
+      color: #fff;
+      padding: 1vh 1.6vw;
+      border-radius: 999px;
+      font-size: 2.2vh;
+      font-weight: 800;
+      cursor: pointer;
+      animation: popIn 0.2s ease;
+    }
+    .chip:hover {
+      border-color: var(--red);
+      color: var(--red);
+    }
+    @keyframes popIn {
+      from { transform: scale(0.8); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .start-row {
+      display: flex;
+      align-items: center;
+      gap: 2vw;
+    }
+    .btn-start-host {
+      font-size: 2.8vh;
+      padding: 2vh 3vw;
+      border-radius: 1.8vh;
+    }
+    .lobby-hint {
+      font-size: 2vh;
+      color: var(--muted);
+      max-width: 34vw;
+      line-height: 1.4;
+    }
+
+    /* Contagem */
+    #stage-countdown {
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+    .cd-num {
+      font-size: 38vh;
+      font-weight: 900;
+      line-height: 1;
+      text-shadow: 0 0 6vh rgba(47, 107, 255, 0.85);
+    }
+
+    /* Corrida ao vivo */
+    .race-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .race-timer {
+      font-size: 6.4vh;
+      font-weight: 900;
+      color: var(--amber);
+      font-variant-numeric: tabular-nums;
+    }
+    .lanes {
+      display: flex;
+      flex-direction: column;
+      gap: 1.4vh;
+      margin: auto 0;
+    }
+    .lane {
+      display: flex;
+      align-items: center;
+      gap: 1.5vw;
+      background: rgba(15, 22, 48, 0.85);
+      border: 1px solid var(--line);
+      border-radius: 1.6vh;
+      padding: 1.4vh 2vw;
+      transition: transform 0.25s ease;
+    }
+    .lane.done {
+      border-color: var(--green);
+    }
+    .lane-pos {
+      width: 2.5vw;
+      font-size: 2.6vh;
+      font-weight: 900;
+      color: var(--amber);
+    }
+    .lane-name {
+      width: 14vw;
+      font-size: 2.6vh;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track {
+      flex: 1;
+      height: 1.4vh;
+      background: #090e21;
+      border-radius: 999px;
+      position: relative;
+    }
+    .track-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--blue), var(--cyan));
+      transition: width 0.25s linear;
+    }
+    .track-markers {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      justify-content: space-evenly;
+      align-items: center;
+    }
+    .marker {
+      width: 2.8vh;
+      height: 2.8vh;
+      border-radius: 0.7vh;
+      background: #1a244d;
+      border: 1px solid #304080;
+    }
+    .marker.lit {
+      background: var(--amber);
+      border-color: #fff;
+    }
+    .lane-stat {
+      width: 11vw;
+      text-align: right;
+      font-size: 2.4vh;
+      font-weight: 900;
+      color: var(--muted);
+    }
+    .lane.done .lane-stat {
+      color: var(--green);
+    }
+    .race-foot {
+      text-align: center;
+      font-size: 2.2vh;
+      color: var(--muted);
+    }
+
+    /* Pódio */
+    .podium-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      gap: 2.5vw;
+      margin: auto 0;
+    }
+    .podium-col {
+      width: 22vw;
+      text-align: center;
+    }
+    .podium-name {
+      font-size: 3.2vh;
+      font-weight: 900;
+      margin-bottom: 0.6vh;
+    }
+    .podium-time {
+      font-size: 2.4vh;
+      color: var(--cyan);
+      font-weight: 800;
+      margin-bottom: 1.4vh;
+    }
+    .podium-bar {
+      border-radius: 2vh 2vh 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 6vh;
+      font-weight: 900;
+      color: #161102;
+    }
+    .bar-1 { height: 26vh; background: linear-gradient(180deg, #ffd24c, #d99100); }
+    .bar-2 { height: 19vh; background: linear-gradient(180deg, #e2e8f0, #94a3b8); }
+    .bar-3 { height: 14vh; background: linear-gradient(180deg, #f59e0b, #b45309); }
+
+    .runners-up {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1vh 3vw;
+      max-width: 60vw;
+      margin: 2vh auto 0;
+    }
+    .ru-item {
+      display: flex;
+      justify-content: space-between;
+      font-size: 2.2vh;
+      padding: 0.8vh 1.2vw;
+      background: var(--panel);
+      border-radius: 1vh;
+    }
+
+    /* Controles fixos */
+    .host-controls {
+      position: fixed;
+      right: 2vw;
+      bottom: 2.5vh;
+      display: flex;
+      gap: 1vw;
+      opacity: 0.75;
+    }
+    .host-controls:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. LOBBY -->
+  <section id="stage-lobby" class="stage active">
+    <div>
+      <div class="eyebrow">Temporada 2026–2030 · Novo App Porto</div>
+      <h1 class="host-title">Corrida do <span class="cyan">Novo App</span></h1>
+    </div>
+
+    <div class="lobby-grid">
+      <div class="qr-panel">
+        <div id="qr-box" class="qr-card"></div>
+        <div class="join-url">Ou digite: <strong id="join-addr">carregando...</strong></div>
+      </div>
+
+      <div class="lobby-right">
+        <div class="count-row">
+          <div id="lobby-count" class="count-num">0</div>
+          <div class="count-label">na largada</div>
+        </div>
+        <div id="player-chips" class="chips"></div>
+        <div class="start-row">
+          <button id="btn-start" class="btn btn-amber btn-start-host" disabled>Iniciar corrida</button>
+          <div class="lobby-hint">Aponte a câmera do celular para o QR code. Use os controles na tela para andar, pular e atirar fogo, bata nos 5 blocos e vença o Sr. Complexo! Clique em um nome para remover.</div>
+        </div>
+      </div>
+    </div>
+    <div></div>
+  </section>
+
+  <!-- 2. CONTAGEM -->
+  <section id="stage-countdown" class="stage">
+    <div class="eyebrow" style="font-size: 2.2vh; margin-bottom: 2vh;">PREPARAR</div>
+    <div id="cd-value" class="cd-num">4</div>
+  </section>
+
+  <!-- 3. CORRIDA AO VIVO -->
+  <section id="stage-running" class="stage">
+    <div class="race-head">
+      <div>
+        <div class="eyebrow">CORRIDA AO VIVO</div>
+        <h1 class="host-title">Quem desbloqueia o <span class="cyan">Novo App</span> primeiro?</h1>
+      </div>
+      <div id="race-clock" class="race-timer">0.0 s</div>
+    </div>
+
+    <div id="lanes" class="lanes"></div>
+    <div id="race-foot" class="race-foot">0 de 0 chegaram</div>
+  </section>
+
+  <!-- 4. PÓDIO -->
+  <section id="stage-ended" class="stage">
+    <div>
+      <div class="eyebrow">RESULTADO FINAL</div>
+      <h1 class="host-title">Pódio da <span class="cyan">Corrida</span></h1>
+    </div>
+
+    <div id="podium-area"></div>
+    <div></div>
+  </section>
+
+  <div class="host-controls">
+    <button id="btn-end" class="btn btn-ghost" style="display:none;">Encerrar</button>
+    <button id="btn-reset" class="btn btn-ghost">Nova rodada</button>
+  </div>
+
+  <script>
+    const urlParams = new URLSearchParams(location.search);
+    const hostKey = urlParams.get('key') || '';
+    let state = null;
+    let clockOffset = 0;
+
+    function serverNow() {
+      return Date.now() + clockOffset;
+    }
+
+    function fmtTime(ms) {
+      const s = ms / 1000;
+      if (s < 60) return s.toFixed(1) + ' s';
+      const m = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, '0');
+      return `${m}:${rem}`;
+    }
+
+    async function hostPost(path, body = {}) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(hostKey ? { 'x-host-key': hostKey } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+      return res;
+    }
+
+    async function loadInfo() {
+      try {
+        const res = await fetch('/api/info');
+        const info = await res.json();
+        const ip = (info.ips && info.ips[0]) || location.hostname;
+        const addr = `${ip}:${info.port}/`;
+        document.getElementById('join-addr').textContent = addr;
+        if (window.qrcode) {
+          const qr = qrcode(0, 'M');
+          qr.addData(`http://${addr}`);
+          qr.make();
+          document.getElementById('qr-box').innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function showStage(name) {
+      document.querySelectorAll('.stage').forEach((el) => el.classList.remove('active'));
+      const target = document.getElementById('stage-' + name);
+      if (target) target.classList.add('active');
+      document.getElementById('btn-end').style.display =
+        name === 'running' || name === 'countdown' ? 'inline-flex' : 'none';
+    }
+
+    function renderSnapshot(snap) {
+      state = snap;
+      clockOffset = snap.now - Date.now();
+      showStage(snap.phase);
+
+      if (snap.phase === 'lobby') {
+        const list = [...snap.players].reverse();
+        document.getElementById('lobby-count').textContent = list.length;
+        document.getElementById('btn-start').disabled = list.length === 0;
+        const chips = document.getElementById('player-chips');
+        chips.innerHTML = '';
+        for (const p of list) {
+          const el = document.createElement('button');
+          el.className = 'chip';
+          el.textContent = p.name;
+          el.onclick = () => {
+            if (confirm(`Remover ${p.name} da sala?`)) {
+              hostPost('/api/host/kick', { id: p.id });
+            }
+          };
+          chips.appendChild(el);
+        }
+      } else if (snap.phase === 'running') {
+        const sorted = [...snap.players].sort((a, b) => {
+          if (a.finished && b.finished) return a.time - b.time;
+          if (a.finished) return -1;
+          if (b.finished) return 1;
+          return b.x - a.x;
+        });
+
+        const lanesEl = document.getElementById('lanes');
+        lanesEl.innerHTML = '';
+        const top = sorted.slice(0, 8);
+        top.forEach((p, idx) => {
+          const pct = Math.min(100, Math.round((p.x / snap.finishX) * 100));
+          const lane = document.createElement('div');
+          lane.className = 'lane' + (p.finished ? ' done' : '');
+          let markers = '';
+          for (let i = 0; i < snap.total; i++) {
+            markers += `<div class="marker ${i < p.blocks ? 'lit' : ''}"></div>`;
+          }
+          lane.innerHTML = `
+            <div class="lane-pos">${idx + 1}</div>
+            <div class="lane-name">${p.name}</div>
+            <div class="track">
+              <div class="track-fill" style="width:${pct}%"></div>
+              <div class="track-markers">${markers}</div>
+            </div>
+            <div class="lane-stat">${p.finished ? fmtTime(p.time) : `${p.blocks}/${snap.total} blocos`}</div>
+          `;
+          lanesEl.appendChild(lane);
+        });
+
+        const finishedCount = snap.players.filter((p) => p.finished).length;
+        const extra = sorted.length > 8 ? `+${sorted.length - 8} jogadores correndo · ` : '';
+        document.getElementById('race-foot').textContent = `${extra}${finishedCount} de ${snap.players.length} chegaram`;
+      } else if (snap.phase === 'ended') {
+        const finishers = snap.players.filter((p) => p.finished).sort((a, b) => a.time - b.time);
+        const area = document.getElementById('podium-area');
+        if (finishers.length === 0) {
+          area.innerHTML = '<p style="text-align:center;font-size:3vh;color:var(--muted);">Ninguém completou a fase.</p>';
+          return;
+        }
+        const order = [1, 0, 2]; // 2º à esquerda, 1º no centro, 3º à direita
+        let cols = '';
+        for (const idx of order) {
+          const p = finishers[idx];
+          if (!p) continue;
+          const wrongTxt = p.wrong > 0 ? ` · ${p.wrong} erro${p.wrong > 1 ? 's' : ''}` : '';
+          cols += `
+            <div class="podium-col">
+              <div class="podium-name">${p.name}</div>
+              <div class="podium-time">${fmtTime(p.time)}${wrongTxt}</div>
+              <div class="podium-bar bar-${idx + 1}">${idx + 1}º</div>
+            </div>
+          `;
+        }
+        let rest = '';
+        const others = finishers.slice(3, 11);
+        if (others.length > 0) {
+          rest = '<div class="runners-up">' + others.map((p, i) => `
+            <div class="ru-item"><span><strong>${i + 4}º</strong> ${p.name}</span><span class="cyan">${fmtTime(p.time)}</span></div>
+          `).join('') + '</div>';
+        }
+        area.innerHTML = `<div class="podium-wrap">${cols}</div>${rest}`;
+      }
+    }
+
+    function tickClock() {
+      if (state) {
+        if (state.phase === 'countdown') {
+          const rem = Math.ceil((state.startAt - serverNow()) / 1000);
+          document.getElementById('cd-value').textContent = rem > 0 ? rem : 'VAI!';
+        } else if (state.phase === 'running') {
+          const elapsed = Math.max(0, serverNow() - state.startAt);
+          document.getElementById('race-clock').textContent = fmtTime(elapsed);
+        }
+      }
+      requestAnimationFrame(tickClock);
+    }
+
+    document.getElementById('btn-start').onclick = () => hostPost('/api/host/start');
+    document.getElementById('btn-end').onclick = () => {
+      if (confirm('Encerrar a corrida agora?')) hostPost('/api/host/end');
+    };
+    document.getElementById('btn-reset').onclick = () => {
+      if (!state || state.phase === 'lobby' || confirm('Iniciar nova rodada e zerar a pista?')) {
+        hostPost('/api/host/reset');
+      }
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && state && state.phase === 'lobby' && state.players.length > 0) {
+        hostPost('/api/host/start');
+      }
+    });
+
+    loadInfo();
+    const es = new EventSource('/events');
+    es.onmessage = (ev) => {
+      try {
+        renderSnapshot(JSON.parse(ev.data));
+      } catch (_) {}
+    };
+    requestAnimationFrame(tickClock);
+  </script>
+</body>
+</html>
