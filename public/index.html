@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b16" />
+  <title>Corrida do Novo App Porto</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/content.js"></script>
+</head>
+<body>
+
+  <!-- 1. ENTRADA -->
+  <section id="s-join" class="screen active">
+    <div class="card">
+      <div class="eyebrow">Temporada 2026–2030</div>
+      <h1 class="title-player">Corrida do <span class="cyan">Novo App</span></h1>
+      <p class="desc">Corra, bata nos 5 blocos "?" para ganhar poderes (crescer, correr rápido, super pulo e fogo), vença o <strong>Sr. Complexo</strong> e puxe a bandeira do castelo!</p>
+      <input id="inp-name" class="input-name" type="text" maxlength="16" placeholder="Seu nome" autocomplete="off" />
+      <div id="join-err" class="err-text"></div>
+      <button id="btn-join" class="btn btn-amber" style="width:100%;">Entrar na corrida</button>
+    </div>
+  </section>
+
+  <!-- 2. MENSAGEM -->
+  <section id="s-msg" class="screen">
+    <div class="card">
+      <div class="eyebrow">Aguarde</div>
+      <h1 id="msg-title" class="title-player">Rodada em andamento</h1>
+      <p id="msg-body" class="desc">Você chegou depois da largada. Aguarde a próxima rodada e entre de novo.</p>
+      <button class="btn btn-blue" style="width:100%;" onclick="location.reload()">Tentar de novo</button>
+    </div>
+  </section>
+
+  <!-- 3. JOGO -->
+  <section id="s-game" class="screen">
+    <div class="hud">
+      <div id="hud-blocks" class="hud-blocks">
+        <div class="hud-box">1</div>
+        <div class="hud-box">2</div>
+        <div class="hud-box">3</div>
+        <div class="hud-box">4</div>
+        <div class="hud-box">5</div>
+      </div>
+      <div class="hud-right">
+        <div id="hud-timer" class="hud-timer">0.0 s</div>
+        <button id="btn-sound" class="btn-sound" title="Som">🔊</button>
+      </div>
+    </div>
+
+    <div id="train-pill" class="train-pill">Treino · aguardando início</div>
+    <div id="toast" class="toast"></div>
+    <div id="big-count" class="big-count">4</div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Controles na tela -->
+    <div class="touch-controls">
+      <div class="dpad">
+        <button id="btn-left" class="ctrl-btn">◀</button>
+        <button id="btn-right" class="ctrl-btn">▶</button>
+      </div>
+      <div class="actions">
+        <button id="btn-fire" class="ctrl-btn ctrl-fire">🔥 FOGO</button>
+        <button id="btn-jump" class="ctrl-btn ctrl-jump">PULAR</button>
+      </div>
+    </div>
+
+    <!-- Camada do Quiz -->
+    <div id="quiz-overlay" class="quiz-overlay">
+      <div class="quiz-box">
+        <div class="quiz-head">
+          <div id="q-num" class="quiz-num">01</div>
+          <div id="q-title" class="quiz-title">Princípio</div>
+        </div>
+        <div id="q-text" class="quiz-q">Pergunta</div>
+        <div id="q-opts" class="quiz-opts"></div>
+        <div id="unlock-card" class="unlock-card">
+          <div id="unlock-badge" class="unlock-label">Habilidade desbloqueada</div>
+          <div id="unlock-text" class="unlock-text"></div>
+          <div id="penalty-msg" class="penalty-msg" style="display:none;">+5 s de penalidade</div>
+        </div>
+        <button id="btn-quiz-next" class="btn btn-amber" style="width:100%; display:none;">Continuar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. RESULTADO -->
+  <section id="s-done" class="screen">
+    <div class="card">
+      <div id="done-eyebrow" class="eyebrow">Você chegou!</div>
+      <div id="done-time" class="final-time">0.0 s</div>
+      <div id="done-pos" class="cyan" style="font-size:20px;font-weight:900;margin-bottom:8px;">1º lugar</div>
+      <div id="done-errors" class="desc" style="margin-bottom:10px;"></div>
+      <p id="done-sub" class="desc">Olhe para o telão e acompanhe quem leva o prêmio.</p>
+      <div id="done-rank" class="rank-list"></div>
+    </div>
+  </section>
+
+  <script>
+    // ====== ÁUDIO CHIPTUNE 8-BIT (Web Audio API) ======
+    const Sound = (() => {
+      let ctx = null;
+      let muted = false;
+      let bgmTimer = null;
+      let step = 0;
+      const melody = [
+        659, 659, 0, 659, 0, 523, 659, 0,
+        784, 0, 0, 0, 392, 0, 0, 0,
+        523, 0, 0, 392, 0, 0, 330, 0,
+        440, 0, 494, 0, 466, 440, 0, 0
+      ];
+
+      function ensure() {
+        if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume();
+      }
+
+      function tone(freq, dur, type = 'square', vol = 0.05) {
+        if (muted || !freq) return;
+        try {
+          ensure();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, ctx.currentTime);
+          gain.gain.setValueAtTime(vol, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + dur);
+        } catch (_) {}
+      }
+
+      function startBgm() {
+        if (bgmTimer) return;
+        bgmTimer = setInterval(() => {
+          if (!muted && document.getElementById('s-game').classList.contains('active')) {
+            const f = melody[step % melody.length];
+            if (f) tone(f, 0.13, 'triangle', 0.03);
+            step++;
+          }
+        }, 170);
+      }
+
+      return {
+        toggle() {
+          muted = !muted;
+          document.getElementById('btn-sound').textContent = muted ? '🔇' : '🔊';
+        },
+        init() {
+          ensure();
+          startBgm();
+        },
+        jump() { tone(440, 0.12, 'square', 0.06); setTimeout(() => tone(660, 0.12, 'square', 0.05), 50); },
+        block() { tone(587, 0.08, 'square', 0.07); setTimeout(() => tone(880, 0.16, 'square', 0.07), 70); },
+        fire() { tone(780, 0.08, 'sawtooth', 0.06); setTimeout(() => tone(320, 0.09, 'sawtooth', 0.05), 40); },
+        stomp() { tone(260, 0.09, 'square', 0.08); setTimeout(() => tone(520, 0.12, 'square', 0.07), 60); },
+        hurt() { tone(180, 0.25, 'sawtooth', 0.08); },
+        win() {
+          [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'square', 0.07), i * 110));
+        }
+      };
+    })();
+
+    document.getElementById('btn-sound').onclick = () => Sound.toggle();
+
+    // ====== ESTADO DO JOGADOR E CONEXÃO ======
+    const SESSION_KEY = 'porto_player';
+    let session = null;
+    try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch (_) {}
+
+    let es = null;
+    let snap = null;
+    let clockOffset = 0;
+    let currentRound = 1;
+    let mode = 'lobby';
+    let goBannerUntil = 0;
+    let finishing = false;
+    let serverFinalTime = null;
+    let rejoining = false;
+
+    const inpName = document.getElementById('inp-name');
+    if (session && session.name) inpName.value = session.name;
+
+    function serverNow() { return Date.now() + clockOffset; }
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function fmtTime(ms) {
+      const s = ms / 1000;
+      if (s < 60) return s.toFixed(1) + ' s';
+      const m = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, '0');
+      return `${m}:${rem}`;
+    }
+
+    async function joinGame(name) {
+      const errEl = document.getElementById('join-err');
+      errEl.textContent = '';
+      try {
+        const res = await fetch('/api/join', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 409 && data.error === 'full') errEl.textContent = 'Sala lotada.';
+          else if (res.status === 409) errEl.textContent = 'Rodada em andamento. Aguarde a próxima.';
+          else errEl.textContent = 'Erro ao entrar.';
+          return false;
+        }
+        const data = await res.json();
+        session = { id: data.id, token: data.token, name: data.name };
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        connectSSE();
+        showScreen('s-game');
+        Sound.init();
+        return true;
+      } catch (_) {
+        errEl.textContent = 'Sem conexão com o jogo. Confira o Wi-Fi.';
+        return false;
+      }
+    }
+
+    document.getElementById('btn-join').onclick = () => {
+      const name = inpName.value.trim();
+      if (!name) {
+        document.getElementById('join-err').textContent = 'Digite seu nome.';
+        return;
+      }
+      joinGame(name);
+    };
+    inpName.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-join').click();
+    });
+
+    function connectSSE() {
+      if (es) es.close();
+      es = new EventSource(`/events?id=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}`);
+      es.onmessage = (ev) => {
+        try {
+          handleSnapshot(JSON.parse(ev.data));
+        } catch (_) {}
+      };
+    }
+
+    // ====== MUNDO & FÍSICA DO JOGO ======
+    const FINISH_X = 4000;
+    const BOSS_X = 3680;
+    const ENEMY_TYPES = ['snail', 'shadow', 'eye'];
+
+    const world = {
+      x: 40,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      grounded: true,
+      stun: 0,
+      invuln: 0,
+      jumpBuffer: 0,
+      blocksHit: [false, false, false, false, false],
+      blockBump: [0, 0, 0, 0, 0],
+      wrongCount: 0,
+      quizOpen: false,
+      skillsUnlocked: 0,
+      fireballs: [],
+      enemies: [],
+      boss: { x: BOSS_X, y: 0, vx: -70, hp: 3, maxHp: 3, invuln: 0, dead: false, anim: 0 },
+      flagPulled: false,
+      flagY: 160,
+      trainRestartTimer: null,
+      animFrame: 0,
+      globalTime: 0,
+    };
+
+    function resetWorld() {
+      clearTimeout(world.trainRestartTimer);
+      world.trainRestartTimer = null;
+      world.x = 40;
+      world.y = 0;
+      world.vx = 0;
+      world.vy = 0;
+      world.facing = 1;
+      world.grounded = true;
+      world.stun = 0;
+      world.invuln = 0;
+      world.jumpBuffer = 0;
+      world.blocksHit = [false, false, false, false, false];
+      world.blockBump = [0, 0, 0, 0, 0];
+      world.wrongCount = 0;
+      world.quizOpen = false;
+      world.skillsUnlocked = 0;
+      world.fireballs = [];
+      world.enemies = (window.ENEMY_X || []).map((ex, idx) => ({
+        x: ex,
+        startX: ex,
+        y: idx % 3 === 2 ? 22 : 0, // olho alado voa um pouco mais alto
+        vx: idx % 2 === 0 ? -55 : 55,
+        kind: ENEMY_TYPES[idx % ENEMY_TYPES.length],
+        dead: false,
+        deadTimer: 0,
+        phase: idx * 1.4,
+      }));
+      world.boss = { x: BOSS_X, y: 0, vx: -70, hp: 3, maxHp: 3, invuln: 0, dead: false, anim: 0 };
+      world.flagPulled = false;
+      world.flagY = 160;
+      finishing = false;
+      serverFinalTime = null;
+      document.getElementById('quiz-overlay').classList.remove('show');
+      document.getElementById('btn-fire').classList.remove('unlocked');
+      updateHudBlocks();
+    }
+
+    function updateHudBlocks() {
+      const boxes = document.querySelectorAll('#hud-blocks .hud-box');
+      boxes.forEach((b, i) => {
+        b.classList.toggle('done', world.blocksHit[i]);
+      });
+    }
+
+    const keys = { left: false, right: false };
+
+    function bindHold(btnId, keyName) {
+      const btn = document.getElementById(btnId);
+      const down = (e) => { e.preventDefault(); keys[keyName] = true; btn.classList.add('pressed'); };
+      const up = (e) => { e.preventDefault(); keys[keyName] = false; btn.classList.remove('pressed'); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+    }
+    bindHold('btn-left', 'left');
+    bindHold('btn-right', 'right');
+
+    function requestJump() {
+      if (world.quizOpen || mode === 'countdown') return;
+      world.jumpBuffer = 0.14;
+    }
+
+    function requestFire() {
+      if (world.quizOpen || mode === 'countdown' || world.skillsUnlocked < 4) return;
+      if (world.fireballs.length >= (world.skillsUnlocked >= 5 ? 4 : 2)) return;
+      Sound.fire();
+      const h = world.skillsUnlocked >= 1 ? 48 : 38;
+      world.fireballs.push({
+        x: world.x + (world.facing > 0 ? 28 : -10),
+        y: world.y + h * 0.45,
+        vx: world.facing * 420,
+        vy: -120,
+        life: 1.6,
+      });
+    }
+
+    document.getElementById('btn-jump').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      requestJump();
+    });
+    document.getElementById('btn-fire').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      requestFire();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') requestJump();
+      if (e.code === 'KeyF' || e.code === 'KeyX' || e.code === 'Enter') requestFire();
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    });
+
+    function openQuiz(idx) {
+      const skill = window.SKILLS[idx];
+      if (!skill) return;
+      world.quizOpen = true;
+      keys.left = false;
+      keys.right = false;
+
+      document.getElementById('q-num').textContent = skill.n;
+      document.getElementById('q-title').textContent = skill.title;
+      document.getElementById('q-text').textContent = skill.q;
+      document.getElementById('unlock-card').classList.remove('show');
+      document.getElementById('penalty-msg').style.display = 'none';
+      document.getElementById('btn-quiz-next').style.display = 'none';
+
+      const optsEl = document.getElementById('q-opts');
+      optsEl.innerHTML = '';
+
+      const indices = [0, 1, 2].sort(() => Math.random() - 0.5);
+      indices.forEach((origIdx) => {
+        const btn = document.createElement('button');
+        btn.className = 'quiz-opt';
+        btn.textContent = skill.options[origIdx];
+        btn.onclick = () => {
+          const allBtns = optsEl.querySelectorAll('.quiz-opt');
+          allBtns.forEach((b) => (b.disabled = true));
+          const isRight = origIdx === skill.correct;
+          if (isRight) {
+            btn.classList.add('correct');
+          } else {
+            btn.classList.add('wrong');
+            world.wrongCount += 1;
+            if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+            allBtns.forEach((b, pos) => {
+              if (indices[pos] === skill.correct) b.classList.add('correct');
+            });
+            document.getElementById('penalty-msg').style.display = 'block';
+          }
+
+          world.skillsUnlocked = Math.min(5, world.skillsUnlocked + 1);
+          if (world.skillsUnlocked >= 4) {
+            document.getElementById('btn-fire').classList.add('unlocked');
+          }
+
+          document.getElementById('unlock-badge').textContent = skill.skillBadge || 'Habilidade desbloqueada';
+          document.getElementById('unlock-text').textContent = skill.unlock;
+          document.getElementById('unlock-card').classList.add('show');
+          document.getElementById('btn-quiz-next').style.display = 'inline-flex';
+        };
+        optsEl.appendChild(btn);
+      });
+
+      document.getElementById('quiz-overlay').classList.add('show');
+    }
+
+    document.getElementById('btn-quiz-next').onclick = () => {
+      document.getElementById('quiz-overlay').classList.remove('show');
+      world.quizOpen = false;
+    };
+
+    function handleSnapshot(s) {
+      snap = s;
+      clockOffset = s.now - Date.now();
+      const me = s.players.find((p) => session && p.id === session.id);
+
+      if (!me) {
+        if (s.phase === 'lobby' && session && !rejoining) {
+          rejoining = true;
+          joinGame(session.name).finally(() => (rejoining = false));
+        } else if (s.phase !== 'lobby') {
+          sessionStorage.removeItem(SESSION_KEY);
+          if (es) es.close();
+          showScreen('s-msg');
+        }
+        return;
+      }
+
+      if (s.round !== currentRound) {
+        currentRound = s.round;
+        resetWorld();
+      }
+
+      const prevMode = mode;
+      mode = s.phase;
+
+      const trainPill = document.getElementById('train-pill');
+      const bigCount = document.getElementById('big-count');
+
+      if (mode === 'lobby') {
+        showScreen('s-game');
+        trainPill.style.display = 'block';
+        trainPill.textContent = `Treino · aguardando início · ${s.players.length} jogador${s.players.length > 1 ? 'es' : ''}`;
+        bigCount.classList.remove('show');
+      } else if (mode === 'countdown') {
+        showScreen('s-game');
+        trainPill.style.display = 'none';
+        if (prevMode !== 'countdown') resetWorld();
+        bigCount.classList.add('show');
+      } else if (mode === 'running') {
+        trainPill.style.display = 'none';
+        if (prevMode === 'countdown') {
+          goBannerUntil = Date.now() + 900;
+        }
+        if (me.finished) {
+          serverFinalTime = me.time;
+          renderDoneScreen(s, me);
+        } else {
+          showScreen('s-game');
+        }
+      } else if (mode === 'ended') {
+        bigCount.classList.remove('show');
+        renderDoneScreen(s, me);
+      }
+    }
+
+    function renderDoneScreen(s, me) {
+      showScreen('s-done');
+      const finishers = s.players.filter((p) => p.finished).sort((a, b) => a.time - b.time);
+      const myIdx = finishers.findIndex((p) => p.id === me.id);
+
+      document.getElementById('done-eyebrow').textContent = me.finished ? 'Você chegou!' : 'Rodada encerrada';
+      const displayTime = serverFinalTime !== null ? serverFinalTime : me.time || 0;
+      document.getElementById('done-time').textContent = me.finished ? fmtTime(displayTime) : '—';
+      document.getElementById('done-pos').textContent =
+        me.finished && myIdx >= 0 ? `${myIdx + 1}º lugar de ${finishers.length}` : 'Você não completou a fase.';
+
+      const errEl = document.getElementById('done-errors');
+      if (me.finished && me.wrong > 0) {
+        errEl.innerHTML = `<strong>${me.wrong}</strong> erro${me.wrong > 1 ? 's' : ''} (+${me.wrong * 5} s)`;
+      } else if (me.finished) {
+        errEl.textContent = 'Nenhum erro! Tempo limpo.';
+      } else {
+        errEl.textContent = '';
+      }
+
+      document.getElementById('done-sub').textContent =
+        s.phase === 'ended' ? 'Resultado final. Olhe para o telão.' : 'Olhe para o telão e acompanhe quem leva o prêmio.';
+
+      const rankEl = document.getElementById('done-rank');
+      rankEl.innerHTML = '';
+      const top5 = finishers.slice(0, 5);
+      if (myIdx >= 5) top5.push(finishers[myIdx]);
+
+      top5.forEach((p) => {
+        const pos = finishers.findIndex((x) => x.id === p.id) + 1;
+        const row = document.createElement('div');
+        row.className = 'rank-row' + (p.id === me.id ? ' me' : '');
+        row.innerHTML = `<span>${pos}º ${p.name}</span><span class="cyan">${fmtTime(p.time)}</span>`;
+        rankEl.appendChild(row);
+      });
+    }
+
+    setInterval(() => {
+      if (mode === 'running' && session && !finishing) {
+        const hitCount = world.blocksHit.filter(Boolean).length;
+        fetch('/api/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: session.id,
+            token: session.token,
+            round: currentRound,
+            x: Math.round(world.x),
+            blocks: hitCount,
+          }),
+        }).catch(() => {});
+      }
+    }, 400);
+
+    async function completeRace() {
+      if (finishing) return;
+      finishing = true;
+      Sound.win();
+      const localEst = Math.max(0, serverNow() - snap.startAt) + world.wrongCount * 5000;
+      serverFinalTime = localEst;
+      try {
+        const res = await fetch('/api/finish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: session.id,
+            token: session.token,
+            round: currentRound,
+            wrong: world.wrongCount,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          serverFinalTime = data.time;
+        }
+      } catch (_) {}
+    }
+
+    function stepPhysics(dt) {
+      world.globalTime += dt;
+      if (world.quizOpen || finishing) return;
+
+      if (mode === 'countdown') {
+        const rem = Math.ceil((snap.startAt - serverNow()) / 1000);
+        document.getElementById('big-count').textContent = rem > 0 ? rem : 'VAI!';
+        return;
+      }
+
+      const bigCount = document.getElementById('big-count');
+      if (Date.now() < goBannerUntil) {
+        bigCount.textContent = 'VAI!';
+        bigCount.classList.add('show');
+      } else {
+        bigCount.classList.remove('show');
+      }
+
+      if (world.stun > 0) world.stun = Math.max(0, world.stun - dt);
+      if (world.invuln > 0) world.invuln = Math.max(0, world.invuln - dt);
+      if (world.jumpBuffer > 0) world.jumpBuffer = Math.max(0, world.jumpBuffer - dt);
+
+      const isBig = world.skillsUnlocked >= 1;
+      const pW = isBig ? 34 : 28;
+      const pH = isBig ? 48 : 38;
+      const moveSpeed = world.skillsUnlocked >= 2 ? 255 : 210;
+      const jumpVel = world.skillsUnlocked >= 3 ? 620 : 540;
+
+      if (world.stun <= 0 && !world.flagPulled) {
+        let dir = 0;
+        if (keys.left) dir -= 1;
+        if (keys.right) dir += 1;
+        if (dir !== 0) {
+          world.facing = dir;
+          world.vx = dir * moveSpeed;
+          world.animFrame += dt * 10;
+        } else {
+          world.vx = 0;
+          world.animFrame = 0;
+        }
+      } else if (world.flagPulled) {
+        world.vx = 140;
+      }
+
+      if (world.jumpBuffer > 0 && world.grounded && world.stun <= 0 && !world.flagPulled) {
+        world.vy = jumpVel;
+        world.grounded = false;
+        world.jumpBuffer = 0;
+        Sound.jump();
+      }
+
+      const prevY = world.y;
+      world.x = Math.max(10, world.x + world.vx * dt);
+      world.vy -= 1550 * dt;
+      world.y += world.vy * dt;
+
+      if (world.y <= 0) {
+        world.y = 0;
+        world.vy = 0;
+        world.grounded = true;
+      }
+
+      for (const plat of window.BRICK_PLATFORMS || []) {
+        const pw = plat.count * 28;
+        const topY = plat.y + 24;
+        if (world.x + pW - 4 > plat.x && world.x + 4 < plat.x + pw) {
+          if (world.vy <= 0 && prevY >= topY - 4 && world.y <= topY) {
+            world.y = topY;
+            world.vy = 0;
+            world.grounded = true;
+          }
+        }
+      }
+
+      const blockXs = window.BLOCK_X || [];
+      for (let i = 0; i < blockXs.length; i++) {
+        if (world.blockBump[i] > 0) world.blockBump[i] = Math.max(0, world.blockBump[i] - dt);
+        const bx = blockXs[i];
+        if (world.x + pW - 4 > bx && world.x + 4 < bx + 36) {
+          if (world.vy <= 0 && prevY >= 102 && world.y <= 106) {
+            world.y = 106;
+            world.vy = 0;
+            world.grounded = true;
+          }
+          if (!world.blocksHit[i] && world.y + pH >= 70 && world.y < 100 && world.vy > 0) {
+            world.blocksHit[i] = true;
+            world.blockBump[i] = 0.25;
+            world.vy = -120;
+            updateHudBlocks();
+            Sound.block();
+            if (navigator.vibrate) navigator.vibrate(40);
+            if (mode === 'lobby') {
+              world.skillsUnlocked = Math.min(5, world.skillsUnlocked + 1);
+              if (world.skillsUnlocked >= 4) document.getElementById('btn-fire').classList.add('unlocked');
+              showToast(`${window.SKILLS[i].title} desbloqueado!`);
+            } else {
+              openQuiz(i);
+            }
+          }
+        }
+
+        if (!world.blocksHit[i] && world.x > bx + 160) {
+          world.x = Math.max(20, bx - 140);
+          world.stun = 0.25;
+          showToast('Bata no bloco "?" pulando por baixo!');
+        }
+      }
+
+      for (const ox of window.OBST_X || []) {
+        if (world.x + pW - 4 > ox && world.x + 4 < ox + 32) {
+          if (world.vy <= 0 && prevY >= 32 && world.y <= 36) {
+            world.y = 36;
+            world.vy = 0;
+            world.grounded = true;
+          } else if (world.y < 30 && world.invuln <= 0) {
+            if (world.x < ox) world.x = ox - pW + 4;
+            else world.x = ox + 32 - 4;
+          }
+        }
+      }
+
+      for (let i = world.fireballs.length - 1; i >= 0; i--) {
+        const fb = world.fireballs[i];
+        fb.x += fb.vx * dt;
+        fb.vy -= 900 * dt;
+        fb.y += fb.vy * dt;
+        fb.life -= dt;
+        if (fb.y <= 6) {
+          fb.y = 6;
+          fb.vy = 260;
+        }
+        for (const en of world.enemies) {
+          if (!en.dead && Math.abs(fb.x - (en.x + 16)) < 22 && Math.abs(fb.y - (en.y + 14)) < 22) {
+            en.dead = true;
+            en.deadTimer = 0.4;
+            fb.life = 0;
+            Sound.stomp();
+          }
+        }
+        if (!world.boss.dead && world.boss.invuln <= 0 && Math.abs(fb.x - (world.boss.x + 24)) < 32 && fb.y < 76) {
+          hitBoss();
+          fb.life = 0;
+        }
+        if (fb.life <= 0) world.fireballs.splice(i, 1);
+      }
+
+      for (const en of world.enemies) {
+        if (en.dead) {
+          if (en.deadTimer > 0) en.deadTimer -= dt;
+          continue;
+        }
+        en.x += en.vx * dt;
+        if (en.x < en.startX - 85) en.vx = Math.abs(en.vx);
+        if (en.x > en.startX + 85) en.vx = -Math.abs(en.vx);
+
+        const curY = en.kind === 'eye' ? 20 + Math.sin(world.globalTime * 4 + en.phase) * 8 : 0;
+        en.y = curY;
+
+        if (world.x + pW - 6 > en.x && world.x + 6 < en.x + 30 && world.y < curY + 26 && world.y + pH > curY) {
+          if (world.vy < -20 && prevY >= curY + 14) {
+            en.dead = true;
+            en.deadTimer = 0.4;
+            world.vy = 340;
+            Sound.stomp();
+          } else if (world.invuln <= 0) {
+            hurtPlayer();
+          }
+        }
+      }
+
+      const boss = world.boss;
+      if (!boss.dead) {
+        boss.anim += dt * 6;
+        if (boss.invuln > 0) boss.invuln = Math.max(0, boss.invuln - dt);
+        boss.x += boss.vx * dt;
+        if (boss.x < BOSS_X - 110) boss.vx = Math.abs(boss.vx);
+        if (boss.x > BOSS_X + 90) boss.vx = -Math.abs(boss.vx);
+
+        if (world.x + pW - 6 > boss.x && world.x + 6 < boss.x + 48 && world.y < 72) {
+          if (world.vy < -20 && prevY >= 52) {
+            world.vy = 420;
+            if (boss.invuln <= 0) hitBoss();
+          } else if (world.invuln <= 0) {
+            hurtPlayer();
+          }
+        }
+      }
+
+      if (world.x + pW >= FINISH_X) {
+        const allHit = world.blocksHit.every(Boolean);
+        if (!allHit) {
+          const firstMissing = world.blocksHit.findIndex((v) => !v);
+          world.x = Math.max(20, blockXs[firstMissing] - 120);
+          showToast('Complete os 5 blocos "?" antes de finalizar!');
+        } else if (!boss.dead) {
+          world.x = BOSS_X - 80;
+          showToast('Derrote o Sr. Complexo (3 pulos ou 3 tiros)!');
+        } else {
+          world.flagPulled = true;
+          world.flagY = Math.max(20, world.flagY - 180 * dt);
+          if (mode === 'lobby') {
+            if (!world.trainRestartTimer) {
+              showToast('Treino concluído! Reiniciando...');
+              world.trainRestartTimer = setTimeout(resetWorld, 1300);
+            }
+          } else {
+            completeRace();
+          }
+        }
+      }
+    }
+
+    function hitBoss() {
+      const boss = world.boss;
+      boss.hp -= 1;
+      boss.invuln = 0.6;
+      Sound.stomp();
+      if (boss.hp <= 0) {
+        boss.dead = true;
+        showToast('Sr. Complexo derrotado! Puxe a bandeira!');
+      } else {
+        showToast(`Sr. Complexo atingido! Falta${boss.hp > 1 ? 'm' : ''} ${boss.hp} hit${boss.hp > 1 ? 's' : ''}!`);
+      }
+    }
+
+    function hurtPlayer() {
+      world.x = Math.max(20, world.x - 65);
+      world.stun = 0.35;
+      world.invuln = 1.2;
+      world.vy = 250;
+      Sound.hurt();
+      if (navigator.vibrate) navigator.vibrate(70);
+      showToast('Cuidado! Pule em cima ou atire fogo.');
+    }
+
+    // ====== DESENHO PIXEL ART REFINADO ======
+    const canvas = document.getElementById('game-canvas');
+    const c = canvas.getContext('2d');
+
+    function px(ctx, x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function drawPixelCharacter(ctx, x, y, w, h, facing, frame, isBig) {
+      ctx.save();
+      ctx.translate(Math.round(x + w / 2), Math.round(y));
+      if (facing < 0) ctx.scale(-1, 1);
+      const sx = w / 16;
+      const sy = h / 20;
+
+      // Sombra no chão
+      px(ctx, -6 * sx, -1 * sy, 12 * sx, 2 * sy, 'rgba(0,0,0,0.28)');
+
+      // Boné azul Porto com aba e emblema branco
+      px(ctx, -5 * sx, -20 * sy, 10 * sx, 3 * sy, '#1d4ed8');
+      px(ctx, -6 * sx, -17 * sy, 14 * sx, 2 * sy, '#2563eb');
+      px(ctx, -2 * sx, -19 * sy, 4 * sx, 2 * sy, '#ffffff');
+      px(ctx, -1 * sx, -18.5 * sy, 2 * sx, 1 * sy, '#1d4ed8');
+
+      // Cabeça, cabelo castanho, olho e bigode
+      px(ctx, -5 * sx, -15 * sy, 10 * sx, 6 * sy, '#fed7aa');
+      px(ctx, -6 * sx, -15 * sy, 2 * sx, 5 * sy, '#78350f');
+      px(ctx, 2 * sx, -14 * sy, 2 * sx, 2.5 * sy, '#0f172a');
+      px(ctx, 2.5 * sx, -13.5 * sy, 1 * sx, 1 * sy, '#ffffff');
+      px(ctx, 1 * sx, -11 * sy, 5 * sx, 2 * sy, '#78350f');
+
+      // Camisa branca (mangas e gola)
+      px(ctx, -6 * sx, -9 * sy, 12 * sx, 5 * sy, '#ffffff');
+
+      // Macacão azul Porto + botões amarelos
+      px(ctx, -4 * sx, -9 * sy, 8 * sx, 6 * sy, '#1e40af');
+      px(ctx, -3 * sx, -7 * sy, 1.5 * sx, 1.5 * sy, '#fbbf24');
+      px(ctx, 1.5 * sx, -7 * sy, 1.5 * sx, 1.5 * sy, '#fbbf24');
+
+      // Braços e chave inglesa
+      px(ctx, -7.5 * sx, -6.5 * sy, 2.5 * sx, 3 * sy, '#fed7aa');
+      px(ctx, 5 * sx, -6.5 * sy, 2.5 * sx, 3 * sy, '#fed7aa');
+      px(ctx, 6.5 * sx, -10.5 * sy, 2 * sx, 5 * sy, '#cbd5e1');
+      px(ctx, 5.5 * sx, -11.5 * sy, 4 * sx, 2 * sy, '#e2e8f0');
+
+      // Pernas animadas + sapatos
+      const legSwing = Math.sin(frame) * 2.2 * sx;
+      px(ctx, -4 * sx + legSwing, -3.5 * sy, 3.5 * sx, 2.5 * sy, '#1d4ed8');
+      px(ctx, 0.5 * sx - legSwing, -3.5 * sy, 3.5 * sx, 2.5 * sy, '#1d4ed8');
+      px(ctx, -5 * sx + legSwing, -1.5 * sy, 4.5 * sx, 1.5 * sy, '#7c2d12');
+      px(ctx, 0.5 * sx - legSwing, -1.5 * sy, 4.5 * sx, 1.5 * sy, '#7c2d12');
+
+      ctx.restore();
+    }
+
+    // Celularzinho pixelizado com bracinhos, perninhas e tênis fofos (Sr. Complexo)
+    function drawSrComplexo(ctx, boss, groundY, sc) {
+      if (boss.dead) return;
+      if (boss.invuln > 0 && Math.floor(boss.invuln * 20) % 2 === 0) return;
+
+      const bw = 34 * sc;
+      const bh = 54 * sc;
+      const bx = boss.x * sc;
+      const by = groundY - bh - 12 * sc;
+      const bounce = Math.sin(boss.anim) * 2.5 * sc;
+
+      // Bracinhos pixelizados (esquerdo e direito)
+      const armSwing = Math.cos(boss.anim) * 3 * sc;
+      px(ctx, bx - 8 * sc, by + 20 * sc + bounce + armSwing, 8 * sc, 4 * sc, '#0f172a');
+      px(ctx, bx - 10 * sc, by + 16 * sc + bounce + armSwing, 5 * sc, 6 * sc, '#e2e8f0');
+      px(ctx, bx + bw, by + 22 * sc + bounce - armSwing, 8 * sc, 4 * sc, '#0f172a');
+      px(ctx, bx + bw + 5 * sc, by + 18 * sc + bounce - armSwing, 5 * sc, 6 * sc, '#e2e8f0');
+
+      // Perninhas com tênis pixelizados
+      const legL = Math.sin(boss.anim) * 3 * sc;
+      const legR = -Math.sin(boss.anim) * 3 * sc;
+      px(ctx, bx + 7 * sc, by + bh, 4 * sc, 7 * sc, '#0f172a');
+      px(ctx, bx + 23 * sc, by + bh, 4 * sc, 7 * sc, '#0f172a');
+      // Tênis
+      px(ctx, bx + 5 * sc + legL, groundY - 6 * sc, 8 * sc, 6 * sc, '#475569');
+      px(ctx, bx + 9 * sc + legL, groundY - 6 * sc, 4 * sc, 3 * sc, '#ef4444');
+      px(ctx, bx + 21 * sc + legR, groundY - 6 * sc, 8 * sc, 6 * sc, '#475569');
+      px(ctx, bx + 25 * sc + legR, groundY - 6 * sc, 4 * sc, 3 * sc, '#ef4444');
+
+      // Corpo do smartphone
+      px(ctx, bx, by + bounce, bw, bh, '#1e293b');
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(2, 2.5 * sc);
+      ctx.strokeRect(bx, by + bounce, bw, bh);
+
+      // Tela interna azul-claro com brilho
+      px(ctx, bx + 4 * sc, by + 5 * sc + bounce, bw - 8 * sc, bh - 12 * sc, '#7dd3fc');
+      px(ctx, bx + 6 * sc, by + 7 * sc + bounce, 6 * sc, bh - 16 * sc, '#bae6fd');
+
+      // Alto-falante e botão home
+      px(ctx, bx + bw * 0.35, by + 2 * sc + bounce, bw * 0.3, 2 * sc, '#94a3b8');
+      px(ctx, bx + bw * 0.42, by + bh - 5 * sc + bounce, bw * 0.16, 3 * sc, '#cbd5e1');
+
+      // Olhinhos pixelizados e boquinha
+      px(ctx, bx + 9 * sc, by + 18 * sc + bounce, 4 * sc, 6 * sc, '#0f172a');
+      px(ctx, bx + 10 * sc, by + 19 * sc + bounce, 1.5 * sc, 2 * sc, '#ffffff');
+      px(ctx, bx + 21 * sc, by + 18 * sc + bounce, 4 * sc, 6 * sc, '#0f172a');
+      px(ctx, bx + 22 * sc, by + 19 * sc + bounce, 1.5 * sc, 2 * sc, '#ffffff');
+
+      // Bochechas e boca
+      px(ctx, bx + 6 * sc, by + 25 * sc + bounce, 4 * sc, 2 * sc, '#f472b6');
+      px(ctx, bx + 24 * sc, by + 25 * sc + bounce, 4 * sc, 2 * sc, '#f472b6');
+      px(ctx, bx + 14 * sc, by + 26 * sc + bounce, 6 * sc, 4 * sc, '#be123c');
+      px(ctx, bx + 15 * sc, by + 28 * sc + bounce, 4 * sc, 2 * sc, '#fb7185');
+
+      // Barra de vida acima do celularzinho
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 ${Math.round(9 * sc)}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('SR. COMPLEXO', bx + bw / 2, by - 14 * sc + bounce);
+      for (let i = 0; i < boss.maxHp; i++) {
+        px(ctx, bx + (4 + i * 9) * sc, by - 10 * sc + bounce, 7 * sc, 4 * sc, i < boss.hp ? '#ef4444' : '#334155');
+      }
+    }
+
+    // Inimigos pixelizados bem feitinhos: Caracol, Sombra e Olho Alado
+    function drawPixelEnemy(ctx, en, groundY, sc, t) {
+      if (en.dead && en.deadTimer <= 0) return;
+      const ex = en.x * sc;
+      const ey = groundY - (en.y + (en.dead ? 10 : 28)) * sc;
+
+      if (en.dead) {
+        px(ctx, ex, groundY - 8 * sc, 28 * sc, 8 * sc, '#475569');
+        return;
+      }
+
+      if (en.kind === 'snail') {
+        // Caracol fofo com casco espiral
+        px(ctx, ex + 2 * sc, ey + 18 * sc, 24 * sc, 9 * sc, '#f59e0b');
+        px(ctx, ex + 20 * sc, ey + 11 * sc, 8 * sc, 10 * sc, '#fbbf24');
+        // Anteninhas
+        px(ctx, ex + 22 * sc, ey + 5 * sc, 2 * sc, 6 * sc, '#d97706');
+        px(ctx, ex + 26 * sc, ey + 6 * sc, 2 * sc, 5 * sc, '#d97706');
+        px(ctx, ex + 24 * sc, ey + 15 * sc, 3 * sc, 3 * sc, '#0f172a');
+        // Casco marrom/laranja
+        px(ctx, ex + 4 * sc, ey + 8 * sc, 16 * sc, 14 * sc, '#9a3412');
+        px(ctx, ex + 7 * sc, ey + 11 * sc, 10 * sc, 8 * sc, '#ea580c');
+        px(ctx, ex + 10 * sc, ey + 13 * sc, 4 * sc, 4 * sc, '#fed7aa');
+      } else if (en.kind === 'shadow') {
+        // Monstrinho sombra com chifres e sorriso travesso
+        const flap = Math.sin(t * 8 + en.phase) * 3 * sc;
+        px(ctx, ex + 5 * sc, ey + 6 * sc + flap, 18 * sc, 18 * sc, '#1e1b4b');
+        px(ctx, ex + 8 * sc, ey + 3 * sc + flap, 12 * sc, 5 * sc, '#312e81');
+        // Chifres
+        px(ctx, ex + 4 * sc, ey + 1 * sc + flap, 4 * sc, 5 * sc, '#1e1b4b');
+        px(ctx, ex + 20 * sc, ey + 1 * sc + flap, 4 * sc, 5 * sc, '#1e1b4b');
+        // Olhos brilhantes
+        px(ctx, ex + 8 * sc, ey + 10 * sc + flap, 4 * sc, 4 * sc, '#ffffff');
+        px(ctx, ex + 16 * sc, ey + 10 * sc + flap, 4 * sc, 4 * sc, '#ffffff');
+        px(ctx, ex + 9 * sc, ey + 11 * sc + flap, 2 * sc, 2 * sc, '#ef4444');
+        px(ctx, ex + 17 * sc, ey + 11 * sc + flap, 2 * sc, 2 * sc, '#ef4444');
+        // Sorriso
+        px(ctx, ex + 9 * sc, ey + 17 * sc + flap, 10 * sc, 3 * sc, '#f8fafc');
+      } else {
+        // Olho voador com asinhas batendo
+        const wingY = Math.sin(t * 14 + en.phase) * 5 * sc;
+        // Asas brancas
+        px(ctx, ex - 6 * sc, ey + 8 * sc + wingY, 9 * sc, 6 * sc, '#f8fafc');
+        px(ctx, ex + 23 * sc, ey + 8 * sc - wingY, 9 * sc, 6 * sc, '#f8fafc');
+        // Globo ocular
+        px(ctx, ex + 5 * sc, ey + 4 * sc, 18 * sc, 18 * sc, '#f8fafc');
+        px(ctx, ex + 9 * sc, ey + 8 * sc, 10 * sc, 10 * sc, '#0284c7');
+        px(ctx, ex + 11 * sc, ey + 10 * sc, 6 * sc, 6 * sc, '#0f172a');
+        px(ctx, ex + 12 * sc, ey + 11 * sc, 2 * sc, 2 * sc, '#ffffff');
+      }
+    }
+
+    function renderCanvas() {
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+      c.save();
+      c.scale(dpr, dpr);
+
+      const sc = Math.min(w / 420, h / 520);
+      const groundY = h * 0.74;
+      const camX = Math.max(0, world.x - 105);
+
+      const sky = c.createLinearGradient(0, 0, 0, groundY);
+      sky.addColorStop(0, '#4c8bf5');
+      sky.addColorStop(1, '#85b8ff');
+      c.fillStyle = sky;
+      c.fillRect(0, 0, w, h);
+
+      // Nuvens sorridentes
+      for (let i = 0; i < 16; i++) {
+        const cx = (i * 260 - camX * 0.25) % (w + 300);
+        const cy = 70 + (i % 3) * 42;
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(cx, cy, 18 * sc, 0, Math.PI * 2);
+        c.arc(cx + 16 * sc, cy - 6 * sc, 22 * sc, 0, Math.PI * 2);
+        c.arc(cx + 34 * sc, cy, 18 * sc, 0, Math.PI * 2);
+        c.fill();
+        px(c, cx + 11 * sc, cy - 4 * sc, 2.5 * sc, 5 * sc, '#1e293b');
+        px(c, cx + 21 * sc, cy - 4 * sc, 2.5 * sc, 5 * sc, '#1e293b');
+      }
+
+      // Montanhas
+      for (let i = 0; i < 14; i++) {
+        const mx = i * 340 - camX * 0.4;
+        c.fillStyle = '#2e9e44';
+        c.beginPath();
+        c.moveTo(mx, groundY);
+        c.lineTo(mx + 85 * sc, groundY - 120 * sc);
+        c.lineTo(mx + 170 * sc, groundY);
+        c.fill();
+      }
+
+      // Chão
+      px(c, 0, groundY, w, h - groundY, '#c84c0c');
+      px(c, 0, groundY, w, 14 * sc, '#38b738');
+      px(c, 0, groundY + 14 * sc, w, 4 * sc, '#166534');
+
+      c.save();
+      c.translate(-camX * sc, 0);
+
+      // Plataformas de tijolos
+      for (const plat of window.BRICK_PLATFORMS || []) {
+        for (let k = 0; k < plat.count; k++) {
+          const bx = (plat.x + k * 28) * sc;
+          const by = groundY - (plat.y + 24) * sc;
+          px(c, bx, by, 27 * sc, 24 * sc, '#b45309');
+          px(c, bx + 2 * sc, by + 3 * sc, 23 * sc, 7 * sc, '#d97706');
+          px(c, bx + 2 * sc, by + 13 * sc, 23 * sc, 7 * sc, '#d97706');
+          c.strokeStyle = '#451a03';
+          c.lineWidth = 2;
+          c.strokeRect(bx, by, 27 * sc, 24 * sc);
+        }
+      }
+
+      // Canos verdes
+      for (const ox of window.OBST_X || []) {
+        const pxX = ox * sc;
+        const pyY = groundY - 36 * sc;
+        px(c, pxX + 2 * sc, pyY + 10 * sc, 28 * sc, 26 * sc, '#16a34a');
+        px(c, pxX, pyY, 32 * sc, 11 * sc, '#22c55e');
+        c.strokeStyle = '#052e16';
+        c.lineWidth = 2;
+        c.strokeRect(pxX, pyY, 32 * sc, 11 * sc);
+        c.strokeRect(pxX + 2 * sc, pyY + 10 * sc, 28 * sc, 26 * sc);
+      }
+
+      // 5 Blocos "?"
+      const blockXs = window.BLOCK_X || [];
+      for (let i = 0; i < blockXs.length; i++) {
+        const bump = Math.sin((world.blockBump[i] / 0.25) * Math.PI) * 10;
+        const bx = blockXs[i] * sc;
+        const by = groundY - (106 + bump) * sc;
+        const hit = world.blocksHit[i];
+        px(c, bx, by, 36 * sc, 36 * sc, hit ? '#475569' : '#ffb020');
+        c.strokeStyle = hit ? '#1e293b' : '#78350f';
+        c.lineWidth = 2.5;
+        c.strokeRect(bx, by, 36 * sc, 36 * sc);
+
+        c.fillStyle = hit ? '#cbd5e1' : '#161102';
+        c.font = `900 ${Math.round(18 * sc)}px monospace`;
+        c.textAlign = 'center';
+        c.fillText(hit ? String(i + 1) : '?', bx + 18 * sc, by + 24 * sc);
+      }
+
+      // Inimigos pixelizados
+      for (const en of world.enemies) {
+        drawPixelEnemy(c, en, groundY, sc, world.globalTime);
+      }
+
+      // Chefão Sr. Complexo (celularzinho pixelizado com bracinhos e perninhas)
+      drawSrComplexo(c, world.boss, groundY, sc);
+
+      // Mastro da Bandeira & Castelo Porto
+      const fx = FINISH_X * sc;
+      px(c, fx, groundY - 190 * sc, 5 * sc, 190 * sc, '#ffffff');
+      px(c, fx + 5 * sc, groundY - (world.flagY + 26) * sc, 38 * sc, 24 * sc, '#0046c0');
+      c.fillStyle = '#3de0ff';
+      c.font = `bold ${Math.round(9 * sc)}px sans-serif`;
+      c.fillText('PORTO', fx + 24 * sc, groundY - (world.flagY + 11) * sc);
+
+      const castX = (FINISH_X + 75) * sc;
+      px(c, castX, groundY - 110 * sc, 110 * sc, 110 * sc, '#64748b');
+      px(c, castX + 20 * sc, groundY - 145 * sc, 70 * sc, 35 * sc, '#475569');
+      c.fillStyle = '#0f172a';
+      c.beginPath();
+      c.arc(castX + 55 * sc, groundY, 22 * sc, Math.PI, 0);
+      c.fill();
+
+      // Bolas de fogo
+      for (const fb of world.fireballs) {
+        c.fillStyle = '#ff5c6c';
+        c.beginPath();
+        c.arc(fb.x * sc, groundY - fb.y * sc, 7 * sc, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffb020';
+        c.beginPath();
+        c.arc(fb.x * sc, groundY - fb.y * sc, 3.5 * sc, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Personagem 8-bit Porto
+      if (!(world.invuln > 0 && Math.floor(world.invuln * 18) % 2 === 0)) {
+        const isBig = world.skillsUnlocked >= 1;
+        const pW = (isBig ? 34 : 28) * sc;
+        const pH = (isBig ? 48 : 38) * sc;
+        drawPixelCharacter(c, world.x * sc, groundY - world.y * sc, pW, pH, world.facing, world.animFrame, isBig);
+      }
+
+      c.restore();
+      c.restore();
+
+      const timerEl = document.getElementById('hud-timer');
+      if (mode === 'running' && snap) {
+        const elap = Math.max(0, serverNow() - snap.startAt);
+        const pen = world.wrongCount > 0 ? ` <span class="red">+${world.wrongCount * 5}s</span>` : '';
+        timerEl.innerHTML = fmtTime(elap) + pen;
+      } else {
+        timerEl.textContent = 'TREINO';
+      }
+    }
+
+    let lastTs = performance.now();
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (document.getElementById('s-game').classList.contains('active')) {
+        stepPhysics(dt);
+        renderCanvas();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    resetWorld();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
